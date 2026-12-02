@@ -1,39 +1,58 @@
 name: CI Security Pipeline
+
+# Проверки запускаются автоматически при каждом push и при создании pull request.
 on:
   push:
     branches: [ "main", "master" ]
   pull_request:
     branches: [ "main", "master" ]
+
+# Принцип минимальных привилегий: токену GITHUB_TOKEN нужен только доступ на чтение.
+permissions:
+  contents: read
+
 jobs:
   security-and-tests:
     runs-on: ubuntu-latest
     steps:
+      # Все actions обновлены до актуальных мажорных версий (v7), работающих
+      # на Node.js 24. Устаревшая среда Node.js 20 больше не используется
+      # (OWASP A06:2021 – Vulnerable and Outdated Components).
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install bandit pip-audit pytest
+
+      # --- SAST: статический анализ исходного кода ---
       - name: SAST - Bandit (static code analysis)
         run: |
           bandit -r . -x ./tests -ll -f txt -o bandit-report.txt || true
           cat bandit-report.txt || true
+
+      # --- SCA: анализ зависимостей на известные уязвимости (CVE) ---
       - name: SCA - pip-audit (dependency vulnerabilities)
         run: |
           pip-audit -r requirements.txt --no-deps -f columns -o pip-audit-report.txt || true
           cat pip-audit-report.txt || true
+
+      # --- Функциональные тесты + тесты безопасности ---
       - name: Run tests
         env:
           JWT_SECRET: ci-test-secret-string-at-least-32-bytes-long
         run: python -m pytest -q
+
       - name: Upload security reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: security-reports
           path: |
